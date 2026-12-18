@@ -22,7 +22,9 @@ const normalizeWhatsAppNumber = (raw: string) => {
 export default function App() {
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState<(typeof categories)[number]>('الكل');
-  const [catalog, setCatalog] = useState<Restaurant[]>(loadRestaurantCatalog);
+  const [catalog, setCatalog] = useState<Restaurant[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState('');
   const [isAdminRoute, setIsAdminRoute] = useState(() => isAdminPath());
   const [selectedRestaurantId, setSelectedRestaurantId] = useState<string | null>(() => restaurantIdFromPath());
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -49,7 +51,18 @@ export default function App() {
   const subtotal = cartItems.reduce((sum, line) => sum + line.dish.price * line.quantity, 0);
 
   useEffect(() => {
-    return subscribeToRestaurantCatalog(setCatalog);
+    let active = true;
+    const refreshCatalog = async () => {
+      try {
+        const nextCatalog = await loadRestaurantCatalog();
+        if (active) { setCatalog(nextCatalog); setCatalogError(''); }
+      } catch {
+        if (active) setCatalogError('تعذر تحميل المطاعم الآن. تحقق من اتصال الإنترنت وحاول تحديث الصفحة.');
+      } finally { if (active) setCatalogLoading(false); }
+    };
+    const unsubscribe = subscribeToRestaurantCatalog(() => { void refreshCatalog(); });
+    void refreshCatalog();
+    return () => { active = false; unsubscribe(); };
   }, []);
 
   useEffect(() => {
@@ -173,7 +186,7 @@ export default function App() {
               <span className="section-kicker">قائمة المطعم</span>
               <h2>{selectedRestaurant.name}</h2>
               <p>{selectedRestaurant.description}</p>
-              <span className="demo-note"><span /> هذه قائمة تجريبية — تتغير عند إدخال بيانات المطعم الحقيقية</span>
+              {selectedRestaurant.demo && <span className="demo-note"><span /> بيانات عرض تجريبية</span>}
             </div>
             <div className="dish-grid">
               {selectedRestaurant.dishes.map((dish) => {
@@ -219,13 +232,15 @@ export default function App() {
           <div className="category-row" role="tablist" aria-label="تصنيف المطاعم">
             {categories.map((category) => <button key={category} className={`category-chip ${activeCategory === category ? 'selected' : ''}`} onClick={() => setActiveCategory(category)} role="tab" aria-selected={activeCategory === category}>{category}</button>)}
           </div>
+          {catalogError && <div className="catalog-error" role="alert">{catalogError}</div>}
+          {catalogLoading && !catalog.length && <div className="empty-state" role="status">جارٍ تحميل المطاعم…</div>}
           <div className="restaurant-grid">
             {filteredRestaurants.map((restaurant, index) => (
               <article className="restaurant-card" key={restaurant.id}>
                 <button className="restaurant-image-button" onClick={() => chooseRestaurant(restaurant)} aria-label={`عرض قائمة ${restaurant.name}`}>
                   <img src={restaurant.image} alt={`وجبة من ${restaurant.name}`} loading="lazy" />
                   <span className="image-index">0{index + 1}</span>
-                  <span className="demo-tag">مثال تجريبي</span>
+                  {restaurant.demo && <span className="demo-tag">مثال تجريبي</span>}
                   <span className="image-open"><ArrowLeft size={18} /></span>
                 </button>
                 <div className="restaurant-card-body">
