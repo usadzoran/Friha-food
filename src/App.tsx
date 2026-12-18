@@ -4,12 +4,17 @@ import {
   Search, ShoppingBag, ShieldCheck, Soup, UtensilsCrossed, X
 } from 'lucide-react';
 import { restaurants } from './data/restaurants';
-import type { CartLine, CustomerDetails, Dish, Restaurant, RestaurantCategory } from './types';
-import type { CreateOrderResult } from './utils/order-types';
+import type { CartLine, CustomerDetails, Dish, Restaurant } from './types';
 
 const categories = ['الكل', 'تقليدي', 'مشاوي', 'وجبات سريعة', 'حلويات'] as const;
 const emptyCustomer: CustomerDetails = { name: '', phone: '', address: '', note: '', consent: false };
 const formatDzd = (amount: number) => `${new Intl.NumberFormat('fr-DZ', { maximumFractionDigits: 0 }).format(amount)} دج`;
+const normalizeWhatsAppNumber = (raw: string) => {
+  let digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (digits.startsWith('0')) digits = `213${digits.slice(1)}`;
+  return digits;
+};
 
 export default function App() {
   const [search, setSearch] = useState('');
@@ -18,9 +23,8 @@ export default function App() {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [success, setSuccess] = useState<{ reference: string; demo: boolean } | null>(null);
+  const [success, setSuccess] = useState<{ reference: string; restaurantName: string; waUrl: string } | null>(null);
   const [customer, setCustomer] = useState<CustomerDetails>(emptyCustomer);
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   const selectedRestaurant = restaurants.find((item) => item.id === selectedRestaurantId) ?? null;
@@ -69,32 +73,37 @@ export default function App() {
     setCheckoutOpen(true);
   }
 
-  async function submitOrder(event: FormEvent<HTMLFormElement>) {
+  function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
     if (!cartRestaurant || !customer.consent || !cartItems.length) return;
-    setSubmitting(true);
-    try {
-      const response = await fetch('/api/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          restaurantId: cartRestaurant.id,
-          items: cartItems.map(({ dish, quantity }) => ({ dishId: dish.id, quantity })),
-          customer
-        })
-      });
-      const result = await response.json() as CreateOrderResult;
-      if (!response.ok || !result.ok) throw new Error(result.error || 'تعذر إرسال طلبك. حاول مجددًا.');
-      setCheckoutOpen(false);
-      setCart([]);
-      setCustomer(emptyCustomer);
-      setSuccess({ reference: result.orderReference || '—', demo: Boolean(result.demo) });
-    } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : 'حدث خطأ غير متوقع. حاول مجددًا.');
-    } finally {
-      setSubmitting(false);
+    const phone = normalizeWhatsAppNumber(cartRestaurant.whatsappNumber);
+    if (phone.length < 9 || phone.length > 15) {
+      setError('لم يضف المطعم رقم WhatsApp دوليًا صحيحًا بعد. اختر مطعمًا آخر أو حاول لاحقًا.');
+      return;
     }
+    const reference = `FR-${Date.now().toString().slice(-7)}`;
+    const itemsText = cartItems.map(({ dish, quantity }) => `• ${dish.name} × ${quantity} — ${formatDzd(dish.price * quantity)}`).join('\n');
+    const message = [
+      `طلب جديد من موقع فريحة`,
+      `رقم الطلب: ${reference}`,
+      `المطعم: ${cartRestaurant.name}`,
+      '',
+      'تفاصيل الطلب:',
+      itemsText,
+      '',
+      `المجموع: ${formatDzd(subtotal)}`,
+      `اسم الزبون: ${customer.name.trim()}`,
+      `رقم الهاتف: ${customer.phone.trim()}`,
+      `العنوان: ${customer.address.trim()}`,
+      customer.note.trim() ? `ملاحظة: ${customer.note.trim()}` : ''
+    ].filter(Boolean).join('\n');
+    const waUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
+    setCheckoutOpen(false);
+    setCart([]);
+    setCustomer(emptyCustomer);
+    setSuccess({ reference, restaurantName: cartRestaurant.name, waUrl });
   }
 
   return (
@@ -204,30 +213,31 @@ export default function App() {
         </> : <div className="empty-cart"><span><ShoppingBag size={29} /></span><h3>السلة مازالت فارغة</h3><p>اختار وجبة من أحد المطاعم وابدأ طلبك.</p><button onClick={() => { setCartOpen(false); document.getElementById('restaurants')?.scrollIntoView({ behavior: 'smooth' }); }}>تصفح المطاعم</button></div>}
       </aside></div>}
 
-      {checkoutOpen && cartRestaurant && <div className="overlay modal-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget && !submitting) setCheckoutOpen(false); }}><section className="checkout-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
-        <div className="modal-head"><div><span className="section-kicker">خطوة أخيرة</span><h2 id="checkout-title">معلومات التوصيل</h2><p>طلبك من {cartRestaurant.name}</p></div><button className="icon-button" onClick={() => setCheckoutOpen(false)} aria-label="إغلاق" disabled={submitting}><X /></button></div>
+      {checkoutOpen && cartRestaurant && <div className="overlay modal-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setCheckoutOpen(false); }}><section className="checkout-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
+        <div className="modal-head"><div><span className="section-kicker">خطوة أخيرة</span><h2 id="checkout-title">معلومات التوصيل</h2><p>طلبك من {cartRestaurant.name}</p></div><button className="icon-button" onClick={() => setCheckoutOpen(false)} aria-label="إغلاق"><X /></button></div>
         <form className="checkout-form" onSubmit={submitOrder}>
           <label>الاسم الكامل<input required minLength={2} maxLength={100} value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} placeholder="مثال: محمد بن سالم" autoComplete="name" /></label>
           <label>رقم الهاتف<input required type="tel" inputMode="tel" dir="ltr" maxLength={32} value={customer.phone} onChange={(e) => setCustomer({ ...customer, phone: e.target.value })} placeholder="05 55 12 34 56" autoComplete="tel" /></label>
           <label>عنوان التوصيل<input required minLength={5} maxLength={220} value={customer.address} onChange={(e) => setCustomer({ ...customer, address: e.target.value })} placeholder="الحي، الشارع، رقم المنزل..." autoComplete="street-address" /></label>
           <label>ملاحظة للمطعم <span className="optional">اختياري</span><textarea rows={2} maxLength={400} value={customer.note} onChange={(e) => setCustomer({ ...customer, note: e.target.value })} placeholder="أي تفاصيل إضافية؟" /></label>
-          <div className="privacy-note"><ShieldCheck size={18} /><span>عند تأكيد الطلب، ستُرسل بياناتك ومحتويات الطلب إلى المطعم عبر نظام الطلبات لتجهيز التوصيل.</span></div>
+          <div className="privacy-note"><ShieldCheck size={18} /><span>سيُجهّز الموقع رسالة ببياناتك والوجبات المختارة إلى المطعم. لن تُرسل الرسالة إلا بعد ضغطك «إرسال» داخل WhatsApp.</span></div>
           <label className="consent-row"><input type="checkbox" checked={customer.consent} onChange={(e) => setCustomer({ ...customer, consent: e.target.checked })} /><span>أوافق على مشاركة بيانات الطلب مع هذا المطعم.</span></label>
           {error && <div className="form-error" role="alert">{error}</div>}
           <div className="checkout-total"><span>الإجمالي التقريبي</span><strong>{formatDzd(subtotal)}</strong></div>
-          <button className="checkout-button submit-order" type="submit" disabled={submitting || !customer.consent}>{submitting ? <><span className="spinner" /> جارٍ تأكيد الطلب...</> : <>اطلب الآن <ArrowLeft size={18} /></>}</button>
+          <button className="checkout-button submit-order" type="submit" disabled={!customer.consent}>اطلب الآن <ArrowLeft size={18} /></button>
           <small className="payment-note">الدفع عند الاستلام — المطعم يؤكد تكلفة التوصيل.</small>
         </form>
       </section></div>}
 
       {success && <div className="overlay modal-overlay"><section className="success-modal" role="dialog" aria-modal="true" aria-labelledby="success-title">
         <button className="icon-button success-close" onClick={() => setSuccess(null)} aria-label="إغلاق"><X /></button>
-        <div className={`success-icon ${success.demo ? 'demo-success' : ''}`}>{success.demo ? <Soup size={31} /> : <Check size={32} />}</div>
-        <span className="section-kicker">{success.demo ? 'معاينة تجريبية' : 'تم استلام طلبك'}</span>
-        <h2 id="success-title">{success.demo ? 'طلبك جاهز للمعاينة' : 'طلبك وصل للمطعم!'}</h2>
-        <p>{success.demo ? 'لم نرسل رسالة حقيقية؛ ستعمل الإشعارات بعد تفعيل إعدادات المطاعم وWhatsApp Business.' : 'تم إرسال تفاصيل الطلب إلى المطعم. سيستخدمون رقمك للتواصل بخصوص التوصيل.'}</p>
+        <div className="success-icon"><Check size={32} /></div>
+        <span className="section-kicker">الخطوة الأخيرة</span>
+        <h2 id="success-title">طلبك جاهز للإرسال</h2>
+        <p>فتحنا رسالة جاهزة إلى {success.restaurantName}. اضغط «إرسال» داخل WhatsApp لإتمام الطلب.</p>
         <div className="reference-box"><small>رقم الطلب</small><strong>{success.reference}</strong></div>
-        <button className="checkout-button" onClick={() => { setSuccess(null); setSelectedRestaurantId(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>العودة للمطاعم <ArrowLeft size={18} /></button>
+        <a className="checkout-button" href={success.waUrl} target="_blank" rel="noreferrer">فتح الرسالة في WhatsApp <ArrowLeft size={18} /></a>
+        <button className="return-link" onClick={() => { setSuccess(null); setSelectedRestaurantId(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>العودة للمطاعم</button>
       </section></div>}
     </div>
   );

@@ -3,8 +3,8 @@ import type { Restaurant } from '../types';
 /**
  * Demo catalog only. Replace names, dishes, prices, photos and phone numbers
  * with information supplied and authorized by each restaurant owner.
- * WhatsApp order dispatch is disabled for demo records until the owner has
- * explicitly opted in and the correct international number is configured.
+ * WhatsApp links are disabled for demo records until the real restaurant
+ * phone numbers are added here.
  */
 export const restaurants: Restaurant[] = [
   {
@@ -16,7 +16,6 @@ export const restaurants: Restaurant[] = [
     deliveryMinutes: '35–50 دقيقة',
     image: '/images/couscous.webp',
     whatsappNumber: '',
-    whatsappOptIn: false,
     demo: true,
     dishes: [
       { id: 'couscous-veg', name: 'كسكس بالخضار', description: 'كسكس تقليدي مع خضار موسمية ومرق غني.', price: 950, image: '/images/couscous.webp', badge: 'الأكثر طلبًا' },
@@ -34,7 +33,6 @@ export const restaurants: Restaurant[] = [
     deliveryMinutes: '25–40 دقيقة',
     image: '/images/shawarma.jpg',
     whatsappNumber: '',
-    whatsappOptIn: false,
     demo: true,
     dishes: [
       { id: 'shawarma', name: 'شاورما الدار', description: 'دجاج متبّل، خبز طري، صلصة وثوم.', price: 800, image: '/images/shawarma.jpg', badge: 'اختيار الشيف' },
@@ -51,7 +49,6 @@ export const restaurants: Restaurant[] = [
     deliveryMinutes: '30–45 دقيقة',
     image: '/images/dish-home.jpeg',
     whatsappNumber: '',
-    whatsappOptIn: false,
     demo: true,
     dishes: [
       { id: 'pizza-margherita', name: 'بيتزا مارغريتا', description: 'صلصة طماطم، جبن موزاريلا وريحان.', price: 850, image: '/images/dish-home.jpeg' },
@@ -68,7 +65,6 @@ export const restaurants: Restaurant[] = [
     deliveryMinutes: '20–35 دقيقة',
     image: '/images/tagine.jpg',
     whatsappNumber: '',
-    whatsappOptIn: false,
     demo: true,
     dishes: [
       { id: 'assida', name: 'قلب اللوز', description: 'قطعة غنية باللوز ومُحضّرة يوميًا.', price: 250, image: '/images/dish-home.jpeg' },

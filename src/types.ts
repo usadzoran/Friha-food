@@ -18,7 +18,6 @@ export interface Restaurant {
   deliveryMinutes: string;
   image: string;
   whatsappNumber: string;
-  whatsappOptIn: boolean;
   demo: boolean;
   dishes: Dish[];
 }
