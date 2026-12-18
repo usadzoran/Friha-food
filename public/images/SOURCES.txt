@@ -1,0 +1,6 @@
+Temporary demo food photos collected for the prototype:
+- couscous.webp — Will Fly for Food: https://www.willflyforfood.net/algerian-food/
+- dish-home.jpeg — Reddit r/algeria result: https://www.reddit.com/r/algeria/
+- shawarma.jpg — image-search result described as Jordanian lamb shawarma.
+- tagine.jpg — Algeria Compass result: https://algeriacompass.com/
+Replace demo images with restaurant-owned images and confirm usage rights before production.
