@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ArrowLeft, ArrowRight, Check, ChevronDown, Clock3, MapPin, Minus, Plus,
   Search, ShoppingBag, ShieldCheck, Soup, UtensilsCrossed, X
@@ -9,6 +9,7 @@ import type { CartLine, CustomerDetails, Dish, Restaurant } from './types';
 const categories = ['الكل', 'تقليدي', 'مشاوي', 'وجبات سريعة', 'حلويات'] as const;
 const emptyCustomer: CustomerDetails = { name: '', phone: '', address: '', note: '', consent: false };
 const formatDzd = (amount: number) => `${new Intl.NumberFormat('fr-DZ', { maximumFractionDigits: 0 }).format(amount)} دج`;
+const restaurantIdFromPath = () => window.location.pathname.match(/^\/restaurant\/([^/]+)\/?$/)?.[1] ?? null;
 const normalizeWhatsAppNumber = (raw: string) => {
   let digits = raw.replace(/\D/g, '');
   if (digits.startsWith('00')) digits = digits.slice(2);
@@ -19,7 +20,7 @@ const normalizeWhatsAppNumber = (raw: string) => {
 export default function App() {
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState<(typeof categories)[number]>('الكل');
-  const [selectedRestaurantId, setSelectedRestaurantId] = useState<string | null>(null);
+  const [selectedRestaurantId, setSelectedRestaurantId] = useState<string | null>(() => restaurantIdFromPath());
   const [cart, setCart] = useState<CartLine[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -43,14 +44,39 @@ export default function App() {
   const cartCount = cart.reduce((sum, line) => sum + line.quantity, 0);
   const subtotal = cartItems.reduce((sum, line) => sum + line.dish.price * line.quantity, 0);
 
+  useEffect(() => {
+    const syncRoute = () => {
+      setSelectedRestaurantId(restaurantIdFromPath());
+      window.scrollTo({ top: 0 });
+    };
+    window.addEventListener('popstate', syncRoute);
+    return () => window.removeEventListener('popstate', syncRoute);
+  }, []);
+
+  useEffect(() => {
+    document.title = selectedRestaurant ? `${selectedRestaurant.name} | فريحة` : 'فريحة | مطاعم وطلبات';
+  }, [selectedRestaurant]);
+
+  function goHome(anchorId?: string, replaceCurrent = false) {
+    const destination = anchorId ? `/#${anchorId}` : '/';
+    if (replaceCurrent) window.history.replaceState({}, '', destination);
+    else window.history.pushState({}, '', destination);
+    setSelectedRestaurantId(null);
+    window.setTimeout(() => {
+      if (anchorId) document.getElementById(anchorId)?.scrollIntoView({ behavior: 'smooth' });
+      else window.scrollTo({ top: 0, behavior: 'smooth' });
+    }, 60);
+  }
+
   function chooseRestaurant(restaurant: Restaurant) {
     if (cart.length && cart[0].restaurantId !== restaurant.id) {
       const continueSwitch = window.confirm('السلة تحتوي وجبات من مطعم آخر. هل تريد إفراغها والانتقال لهذا المطعم؟');
       if (!continueSwitch) return;
       setCart([]);
     }
+    window.history.pushState({ restaurantId: restaurant.id }, '', `/restaurant/${restaurant.id}`);
     setSelectedRestaurantId(restaurant.id);
-    window.setTimeout(() => document.getElementById('menu')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function changeQuantity(restaurant: Restaurant, dish: Dish, delta: number) {
@@ -109,14 +135,14 @@ export default function App() {
   return (
     <div className="site-shell">
       <header className="topbar">
-        <a className="brand" href="#home" aria-label="فريحة - الصفحة الرئيسية">
+        <a className="brand" href="/" onClick={(event) => { event.preventDefault(); goHome(); }} aria-label="فريحة - الصفحة الرئيسية">
           <span className="brand-mark"><Soup size={25} strokeWidth={2.5} /></span>
           <span className="brand-word">فريحة<span className="brand-dot">.</span><small>مطاعم قريبة، أكل يفرّح</small></span>
         </a>
         <nav className="desktop-nav" aria-label="التنقل الرئيسي">
-          <a className="nav-active" href="#home">الرئيسية</a>
-          <a href="#restaurants">المطاعم</a>
-          <a href="#how-it-works">كيف تطلب؟</a>
+          <a className="nav-active" href="/" onClick={(event) => { event.preventDefault(); goHome(); }}>الرئيسية</a>
+          <a href="/#restaurants" onClick={(event) => { event.preventDefault(); goHome('restaurants'); }}>المطاعم</a>
+          <a href="/#how-it-works" onClick={(event) => { event.preventDefault(); goHome('how-it-works'); }}>كيف تطلب؟</a>
         </nav>
         <div className="topbar-actions">
           <span className="location-pill"><MapPin size={15} /> الجزائر العاصمة <ChevronDown size={14} /></span>
@@ -127,6 +153,30 @@ export default function App() {
       </header>
 
       <main id="home">
+        {selectedRestaurant ? (
+          <section className="menu-section wrap menu-page" id="menu">
+            <div className="menu-header">
+              <button className="back-button" onClick={() => goHome('restaurants', true)}><ArrowRight size={17} /> رجوع للمطاعم</button>
+              <span className="section-kicker">قائمة المطعم</span>
+              <h2>{selectedRestaurant.name}</h2>
+              <p>{selectedRestaurant.description}</p>
+              <span className="demo-note"><span /> هذه قائمة تجريبية — تتغير عند إدخال بيانات المطعم الحقيقية</span>
+            </div>
+            <div className="dish-grid">
+              {selectedRestaurant.dishes.map((dish) => {
+                const quantity = quantityFor(dish.id);
+                return <article className="dish-card" key={dish.id}>
+                  <div className="dish-image"><img src={dish.image} alt={dish.name} loading="lazy" />{dish.badge && <span className="dish-badge">{dish.badge}</span>}</div>
+                  <div className="dish-content"><div className="dish-title-line"><h3>{dish.name}</h3><strong>{formatDzd(dish.price)}</strong></div><p>{dish.description}</p>
+                    <div className="dish-action">{quantity === 0 ? <button className="add-dish" onClick={() => changeQuantity(selectedRestaurant, dish, 1)}><Plus size={17} /> أضف للطلب</button> : <div className="quantity-stepper"><button onClick={() => changeQuantity(selectedRestaurant, dish, -1)} aria-label="تقليل الكمية"><Minus size={15} /></button><b>{quantity}</b><button onClick={() => changeQuantity(selectedRestaurant, dish, 1)} aria-label="زيادة الكمية"><Plus size={15} /></button></div>}</div>
+                  </div>
+                </article>;
+              })}
+            </div>
+            {cartCount > 0 && <button className="sticky-cart" onClick={() => setCartOpen(true)}><span><ShoppingBag size={19} /> عرض الطلب <b>{cartCount}</b></span><strong>{formatDzd(subtotal)} <ArrowLeft size={17} /></strong></button>}
+          </section>
+        ) : (
+          <>
         <section className="hero wrap">
           <div className="hero-copy">
             <span className="eyebrow"><span className="eyebrow-dot" /> مطاعم من حومتك، على ذوقك</span>
@@ -177,32 +227,12 @@ export default function App() {
           </div>
         </section>
 
-        {selectedRestaurant && <section className="menu-section wrap" id="menu">
-          <div className="menu-header">
-            <button className="back-button" onClick={() => setSelectedRestaurantId(null)}><ArrowRight size={17} /> رجوع للمطاعم</button>
-            <span className="section-kicker">قائمة المطعم</span>
-            <h2>{selectedRestaurant.name}</h2>
-            <p>{selectedRestaurant.description}</p>
-            <span className="demo-note"><span /> هذه قائمة تجريبية — تتغير عند إدخال بيانات المطعم الحقيقية</span>
-          </div>
-          <div className="dish-grid">
-            {selectedRestaurant.dishes.map((dish) => {
-              const quantity = quantityFor(dish.id);
-              return <article className="dish-card" key={dish.id}>
-                <div className="dish-image"><img src={dish.image} alt={dish.name} loading="lazy" />{dish.badge && <span className="dish-badge">{dish.badge}</span>}</div>
-                <div className="dish-content"><div className="dish-title-line"><h3>{dish.name}</h3><strong>{formatDzd(dish.price)}</strong></div><p>{dish.description}</p>
-                  <div className="dish-action">{quantity === 0 ? <button className="add-dish" onClick={() => changeQuantity(selectedRestaurant, dish, 1)}><Plus size={17} /> أضف للطلب</button> : <div className="quantity-stepper"><button onClick={() => changeQuantity(selectedRestaurant, dish, -1)} aria-label="تقليل الكمية"><Minus size={15} /></button><b>{quantity}</b><button onClick={() => changeQuantity(selectedRestaurant, dish, 1)} aria-label="زيادة الكمية"><Plus size={15} /></button></div>}</div>
-                </div>
-              </article>;
-            })}
-          </div>
-          {cartCount > 0 && <button className="sticky-cart" onClick={() => setCartOpen(true)}><span><ShoppingBag size={19} /> عرض الطلب <b>{cartCount}</b></span><strong>{formatDzd(subtotal)} <ArrowLeft size={17} /></strong></button>}
-        </section>}
-
         <section className="how-section" id="how-it-works"><div className="wrap how-inner"><div><span className="section-kicker">بلا تعقيد</span><h2>طلبك يوصل <em>بثلاث خطوات</em></h2></div><div className="steps-grid"><div className="step-card"><span>01</span><h3>اختار مطعمك</h3><p>تصفح الأقسام وقائمة كل مطعم.</p></div><div className="step-card"><span>02</span><h3>عمّر السلة</h3><p>اختار وجبة ولا أكثر، كيما تحب.</p></div><div className="step-card"><span>03</span><h3>أكد الطلب</h3><p>دخل معلوماتك، والمطعم يستقبل طلبك.</p></div></div></div></section>
+          </>
+        )}
       </main>
 
-      <footer className="footer"><div className="wrap footer-inner"><a className="brand footer-brand" href="#home"><span className="brand-mark"><Soup size={23} /></span><span className="brand-word">فريحة<span className="brand-dot">.</span><small>مطاعم قريبة، أكل يفرّح</small></span></a><p>مذاقات من حومتك، تجمعنا على مائدة وحدة.</p><small>© {new Date().getFullYear()} فريحة — نموذج أولي</small></div></footer>
+      <footer className="footer"><div className="wrap footer-inner"><a className="brand footer-brand" href="/" onClick={(event) => { event.preventDefault(); goHome(); }}><span className="brand-mark"><Soup size={23} /></span><span className="brand-word">فريحة<span className="brand-dot">.</span><small>مطاعم قريبة، أكل يفرّح</small></span></a><p>مذاقات من حومتك، تجمعنا على مائدة وحدة.</p><small>© {new Date().getFullYear()} فريحة — نموذج أولي</small></div></footer>
 
       {cartOpen && <div className="overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setCartOpen(false); }}><aside className="cart-drawer" aria-label="سلة الطلب">
         <div className="drawer-heading"><div><span className="section-kicker">طلبك</span><h2>سلة المشتريات <span>({cartCount})</span></h2></div><button className="icon-button" onClick={() => setCartOpen(false)} aria-label="إغلاق"><X /></button></div>
@@ -210,7 +240,7 @@ export default function App() {
           <div className="cart-restaurant"><span className="cart-restaurant-icon"><UtensilsCrossed size={17} /></span><div><small>الطلب من</small><strong>{cartRestaurant?.name}</strong></div><button onClick={() => setCart([])}>إفراغ</button></div>
           <div className="cart-lines">{cartItems.map(({ dish, quantity }) => <div className="cart-line" key={dish.id}><img src={dish.image} alt="" /><div className="cart-line-main"><strong>{dish.name}</strong><small>{formatDzd(dish.price)}</small><div className="mini-stepper"><button onClick={() => cartRestaurant && changeQuantity(cartRestaurant, dish, -1)} aria-label="تقليل"><Minus size={13} /></button><b>{quantity}</b><button onClick={() => cartRestaurant && changeQuantity(cartRestaurant, dish, 1)} aria-label="زيادة"><Plus size={13} /></button></div></div><strong className="line-total">{formatDzd(dish.price * quantity)}</strong></div>)}</div>
           <div className="cart-summary"><div><span>المجموع</span><strong>{formatDzd(subtotal)}</strong></div><small>تكلفة التوصيل يحددها المطعم عند تأكيد الطلب.</small><button className="checkout-button" onClick={openCheckout}>أكمل الطلب <ArrowLeft size={18} /></button></div>
-        </> : <div className="empty-cart"><span><ShoppingBag size={29} /></span><h3>السلة مازالت فارغة</h3><p>اختار وجبة من أحد المطاعم وابدأ طلبك.</p><button onClick={() => { setCartOpen(false); document.getElementById('restaurants')?.scrollIntoView({ behavior: 'smooth' }); }}>تصفح المطاعم</button></div>}
+        </> : <div className="empty-cart"><span><ShoppingBag size={29} /></span><h3>السلة مازالت فارغة</h3><p>اختار وجبة من أحد المطاعم وابدأ طلبك.</p><button onClick={() => { setCartOpen(false); goHome('restaurants', true); }}>تصفح المطاعم</button></div>}
       </aside></div>}
 
       {checkoutOpen && cartRestaurant && <div className="overlay modal-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setCheckoutOpen(false); }}><section className="checkout-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
@@ -237,7 +267,7 @@ export default function App() {
         <p>فتحنا رسالة جاهزة إلى {success.restaurantName}. اضغط «إرسال» داخل WhatsApp لإتمام الطلب.</p>
         <div className="reference-box"><small>رقم الطلب</small><strong>{success.reference}</strong></div>
         <a className="checkout-button" href={success.waUrl} target="_blank" rel="noreferrer">فتح الرسالة في WhatsApp <ArrowLeft size={18} /></a>
-        <button className="return-link" onClick={() => { setSuccess(null); setSelectedRestaurantId(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>العودة للمطاعم</button>
+        <button className="return-link" onClick={() => { setSuccess(null); goHome('restaurants', true); }}>العودة للمطاعم</button>
       </section></div>}
     </div>
   );
