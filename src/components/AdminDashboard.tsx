@@ -1,0 +1,287 @@
+import { useMemo, useState, type FormEvent } from 'react';
+import {
+  ArrowRight, LayoutDashboard, MessageCircle, Plus, RotateCcw, Save,
+  Store, Trash2, Utensils, X
+} from 'lucide-react';
+import type { Dish, Restaurant, RestaurantCategory } from '../types';
+import { loadRestaurantCatalog, resetRestaurantCatalog, saveRestaurantCatalog } from '../utils/restaurant-catalog';
+import './AdminDashboard.css';
+
+type View = 'overview' | 'restaurants' | 'menu';
+type RestaurantFields = Pick<Restaurant, 'name' | 'cuisine' | 'description' | 'location' | 'deliveryMinutes' | 'image' | 'whatsappNumber'>;
+type DishFields = Pick<Dish, 'name' | 'description' | 'image'> & { price: string; badge: string };
+
+const categories: RestaurantCategory[] = ['تقليدي', 'مشاوي', 'وجبات سريعة', 'حلويات'];
+const emptyRestaurant: RestaurantFields = {
+  name: '', cuisine: 'تقليدي', description: '', location: 'الجزائر العاصمة',
+  deliveryMinutes: '30–45 دقيقة', image: '/images/dish-home.jpeg', whatsappNumber: ''
+};
+const emptyDish: DishFields = { name: '', description: '', price: '', image: '/images/dish-home.jpeg', badge: '' };
+const money = (value: number) => `${new Intl.NumberFormat('fr-DZ', { maximumFractionDigits: 0 }).format(value)} دج`;
+
+interface AdminDashboardProps {
+  onExit: () => void;
+}
+
+export default function AdminDashboard({ onExit }: AdminDashboardProps) {
+  const [catalog, setCatalog] = useState<Restaurant[]>(loadRestaurantCatalog);
+  const [view, setView] = useState<View>('overview');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [restaurantForm, setRestaurantForm] = useState<RestaurantFields | null>(null);
+  const [restaurantEditingId, setRestaurantEditingId] = useState<string | null>(null);
+  const [dishForm, setDishForm] = useState<DishFields | null>(null);
+  const [dishEditingId, setDishEditingId] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+
+  const selectedRestaurant = catalog.find((restaurant) => restaurant.id === selectedId) ?? null;
+  const dishCount = useMemo(() => catalog.reduce((total, restaurant) => total + restaurant.dishes.length, 0), [catalog]);
+  const configuredPhones = catalog.filter((restaurant) => restaurant.whatsappNumber.trim()).length;
+
+  function persist(nextCatalog: Restaurant[]) {
+    if (!saveRestaurantCatalog(nextCatalog)) {
+      setError('تعذر الحفظ في مساحة التخزين المحلية. قد تكون ممتلئة؛ استخدم روابط صور أصغر ثم حاول مجددًا.');
+      setNotice('');
+      return false;
+    }
+    setCatalog(nextCatalog);
+    setError('');
+    setNotice('تم الحفظ في هذا المتصفح فقط.');
+    return true;
+  }
+
+  function openRestaurantEditor(restaurant?: Restaurant) {
+    setRestaurantEditingId(restaurant?.id ?? null);
+    setRestaurantForm(restaurant ? {
+      name: restaurant.name,
+      cuisine: restaurant.cuisine,
+      description: restaurant.description,
+      location: restaurant.location,
+      deliveryMinutes: restaurant.deliveryMinutes,
+      image: restaurant.image,
+      whatsappNumber: restaurant.whatsappNumber
+    } : { ...emptyRestaurant });
+    setError('');
+    setNotice('');
+  }
+
+  function saveRestaurant(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!restaurantForm) return;
+    const existing = catalog.find((restaurant) => restaurant.id === restaurantEditingId);
+    const restaurant: Restaurant = {
+      ...restaurantForm,
+      id: existing?.id ?? `restaurant-${Date.now().toString(36)}`,
+      demo: false,
+      dishes: existing?.dishes ?? []
+    };
+    const next = existing
+      ? catalog.map((item) => item.id === existing.id ? restaurant : item)
+      : [...catalog, restaurant];
+    if (persist(next)) setRestaurantForm(null);
+  }
+
+  function removeRestaurant(restaurant: Restaurant) {
+    if (!window.confirm(`حذف «${restaurant.name}» وكل وجباته من بيانات هذا المتصفح؟`)) return;
+    const next = catalog.filter((item) => item.id !== restaurant.id);
+    if (persist(next)) {
+      if (selectedId === restaurant.id) {
+        setSelectedId(null);
+        setView('restaurants');
+      }
+    }
+  }
+
+  function openMenu(restaurant: Restaurant) {
+    setSelectedId(restaurant.id);
+    setDishForm(null);
+    setView('menu');
+  }
+
+  function openDishEditor(dish?: Dish) {
+    setDishEditingId(dish?.id ?? null);
+    setDishForm(dish ? {
+      name: dish.name,
+      description: dish.description,
+      price: String(dish.price),
+      image: dish.image,
+      badge: dish.badge ?? ''
+    } : { ...emptyDish });
+    setError('');
+    setNotice('');
+  }
+
+  function saveDish(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!dishForm || !selectedRestaurant) return;
+    const price = Number(dishForm.price);
+    if (!Number.isFinite(price) || price <= 0) {
+      setError('أدخل سعرًا صحيحًا أكبر من صفر.');
+      return;
+    }
+    const existing = selectedRestaurant.dishes.find((dish) => dish.id === dishEditingId);
+    const dish: Dish = {
+      id: existing?.id ?? `dish-${Date.now().toString(36)}`,
+      name: dishForm.name.trim(),
+      description: dishForm.description.trim(),
+      price,
+      image: dishForm.image.trim(),
+      ...(dishForm.badge.trim() ? { badge: dishForm.badge.trim() } : {})
+    };
+    const updatedRestaurant = {
+      ...selectedRestaurant,
+      demo: false,
+      dishes: existing
+        ? selectedRestaurant.dishes.map((item) => item.id === existing.id ? dish : item)
+        : [...selectedRestaurant.dishes, dish]
+    };
+    const next = catalog.map((item) => item.id === selectedRestaurant.id ? updatedRestaurant : item);
+    if (persist(next)) setDishForm(null);
+  }
+
+  function removeDish(dish: Dish) {
+    if (!selectedRestaurant || !window.confirm(`حذف الوجبة «${dish.name}»؟`)) return;
+    const updatedRestaurant = {
+      ...selectedRestaurant,
+      dishes: selectedRestaurant.dishes.filter((item) => item.id !== dish.id)
+    };
+    persist(catalog.map((item) => item.id === selectedRestaurant.id ? updatedRestaurant : item));
+  }
+
+  function resetCatalog() {
+    if (!window.confirm('إعادة بيانات هذا المتصفح إلى المطاعم التجريبية الأصلية؟ ستُحذف التعديلات المحلية.')) return;
+    resetRestaurantCatalog();
+    setCatalog(loadRestaurantCatalog());
+    setSelectedId(null);
+    setView('overview');
+    setRestaurantForm(null);
+    setDishForm(null);
+    setError('');
+    setNotice('أُعيدت بيانات المعاينة التجريبية.');
+  }
+
+  return (
+    <div className="admin-shell" dir="rtl">
+      <aside className="admin-sidebar">
+        <a className="admin-brand" href="/" onClick={(event) => { event.preventDefault(); onExit(); }}>
+          <span className="admin-brand-icon"><Store size={21} /></span>
+          <span>فريحة<small>لوحة الإدارة</small></span>
+        </a>
+        <div className="admin-nav-label">القائمة الرئيسية</div>
+        <button className={`admin-nav-item ${view === 'overview' ? 'active' : ''}`} onClick={() => { setView('overview'); setRestaurantForm(null); setDishForm(null); }}><LayoutDashboard size={18} /> نظرة عامة</button>
+        <button className={`admin-nav-item ${view === 'restaurants' ? 'active' : ''}`} onClick={() => { setView('restaurants'); setRestaurantForm(null); setDishForm(null); }}><Store size={18} /> المطاعم <span>{catalog.length}</span></button>
+        {selectedRestaurant && <button className={`admin-nav-item ${view === 'menu' ? 'active' : ''}`} onClick={() => setView('menu')}><Utensils size={18} /> قائمة {selectedRestaurant.name}</button>}
+        <div className="admin-sidebar-bottom">
+          <div className="admin-sidebar-note"><strong>وضع تجريبي</strong><span>لا يوجد اتصال بقاعدة بيانات.</span></div>
+          <button className="admin-nav-item admin-exit" onClick={onExit}><ArrowRight size={17} /> العودة إلى المتجر</button>
+        </div>
+      </aside>
+
+      <main className="admin-main">
+        <header className="admin-topbar">
+          <div><span className="admin-eyebrow">إدارة المحتوى</span><h1>{view === 'menu' && selectedRestaurant ? `قائمة ${selectedRestaurant.name}` : view === 'restaurants' ? 'إدارة المطاعم' : 'نظرة عامة'}</h1></div>
+          <button className="admin-store-link" onClick={onExit}><ArrowRight size={16} /> عرض المتجر</button>
+        </header>
+        <div className="admin-content">
+          <div className="admin-demo-banner"><span className="admin-demo-dot" /><div><strong>لوحة تجريبية — دون تسجيل دخول أو قاعدة بيانات</strong><p>التغييرات تُحفظ في التخزين المحلي لهذا المتصفح فقط، ولا تظهر للزبائن على أجهزتهم حتى يتم ربط قاعدة البيانات.</p></div></div>
+          {notice && <div className="admin-notice" role="status">{notice}</div>}
+          {error && <div className="admin-error" role="alert">{error}</div>}
+
+          {view === 'overview' && <>
+            <section className="admin-stats">
+              <article><span className="admin-stat-icon green"><Store size={19} /></span><div><small>المطاعم</small><strong>{catalog.length}</strong></div></article>
+              <article><span className="admin-stat-icon orange"><Utensils size={19} /></span><div><small>الوجبات</small><strong>{dishCount}</strong></div></article>
+              <article><span className="admin-stat-icon gold"><MessageCircle size={19} /></span><div><small>أرقام WhatsApp المضافة</small><strong>{configuredPhones} / {catalog.length}</strong></div></article>
+            </section>
+            <section className="admin-panel">
+              <div className="admin-panel-heading"><div><h2>المطاعم الحالية</h2><p>عدّل بيانات المطاعم أو افتح قوائم الوجبات.</p></div><button className="admin-primary-button" onClick={() => { setView('restaurants'); openRestaurantEditor(); }}><Plus size={17} /> إضافة مطعم</button></div>
+              <RestaurantList catalog={catalog} onEdit={openRestaurantEditor} onMenu={openMenu} onDelete={removeRestaurant} />
+            </section>
+          </>}
+
+          {view === 'restaurants' && <section className="admin-panel">
+            <div className="admin-panel-heading"><div><h2>كل المطاعم</h2><p>إضافة المطاعم وتحديث بياناتها وصور الغلاف ورقم WhatsApp.</p></div><button className="admin-primary-button" onClick={() => openRestaurantEditor()}><Plus size={17} /> إضافة مطعم</button></div>
+            {restaurantForm && <RestaurantEditor form={restaurantForm} editing={Boolean(restaurantEditingId)} onChange={setRestaurantForm} onSave={saveRestaurant} onCancel={() => setRestaurantForm(null)} />}
+            <RestaurantList catalog={catalog} onEdit={openRestaurantEditor} onMenu={openMenu} onDelete={removeRestaurant} />
+          </section>}
+
+          {view === 'menu' && selectedRestaurant && <section className="admin-panel">
+            <div className="admin-panel-heading"><div><button className="admin-back-link" onClick={() => setView('restaurants')}><ArrowRight size={15} /> كل المطاعم</button><h2>{selectedRestaurant.name} — الوجبات</h2><p>إدارة أسماء الوجبات ووصفها وصورها وأسعارها.</p></div><button className="admin-primary-button" onClick={() => openDishEditor()}><Plus size={17} /> إضافة وجبة</button></div>
+            {dishForm && <DishEditor form={dishForm} editing={Boolean(dishEditingId)} onChange={setDishForm} onSave={saveDish} onCancel={() => setDishForm(null)} />}
+            {selectedRestaurant.dishes.length ? <div className="admin-dish-list">{selectedRestaurant.dishes.map((dish) => <article className="admin-dish-row" key={dish.id}>
+              <img src={dish.image} alt="" onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }} />
+              <div className="admin-dish-info"><strong>{dish.name}</strong><span>{dish.description || 'لا يوجد وصف'}{dish.badge ? ` · ${dish.badge}` : ''}</span></div>
+              <b className="admin-dish-price">{money(dish.price)}</b>
+              <div className="admin-row-actions"><button aria-label={`تعديل ${dish.name}`} onClick={() => openDishEditor(dish)}><Save size={15} /> تعديل</button><button className="danger" aria-label={`حذف ${dish.name}`} onClick={() => removeDish(dish)}><Trash2 size={15} /> حذف</button></div>
+            </article>)}</div> : <div className="admin-empty"><Utensils size={28} /><strong>لا توجد وجبات بعد</strong><span>أضف أول وجبة إلى قائمة هذا المطعم.</span></div>}
+          </section>}
+
+          <div className="admin-content-footer"><span>إدارة فريحة</span><button onClick={resetCatalog}><RotateCcw size={14} /> إعادة البيانات التجريبية</button></div>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+interface RestaurantListProps {
+  catalog: Restaurant[];
+  onEdit: (restaurant: Restaurant) => void;
+  onMenu: (restaurant: Restaurant) => void;
+  onDelete: (restaurant: Restaurant) => void;
+}
+
+function RestaurantList({ catalog, onEdit, onMenu, onDelete }: RestaurantListProps) {
+  return catalog.length ? <div className="admin-restaurant-list">{catalog.map((restaurant) => <article className="admin-restaurant-row" key={restaurant.id}>
+    <img className="admin-restaurant-image" src={restaurant.image} alt="" onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }} />
+    <div className="admin-restaurant-info"><strong>{restaurant.name}</strong><span>{restaurant.cuisine} · {restaurant.location}</span><small>{restaurant.dishes.length} وجبات · {restaurant.whatsappNumber || 'لم يضف رقم WhatsApp'}</small></div>
+    <div className="admin-row-actions"><button className="manage-menu" onClick={() => onMenu(restaurant)}><Utensils size={15} /> الوجبات</button><button aria-label={`تعديل ${restaurant.name}`} onClick={() => onEdit(restaurant)}><Save size={15} /> تعديل</button><button className="danger" aria-label={`حذف ${restaurant.name}`} onClick={() => onDelete(restaurant)}><Trash2 size={15} /> حذف</button></div>
+  </article>)}</div> : <div className="admin-empty"><Store size={28} /><strong>لا توجد مطاعم بعد</strong><span>أضف مطعمًا جديدًا للبدء.</span></div>;
+}
+
+interface RestaurantEditorProps {
+  form: RestaurantFields;
+  editing: boolean;
+  onChange: (form: RestaurantFields) => void;
+  onSave: (event: FormEvent<HTMLFormElement>) => void;
+  onCancel: () => void;
+}
+
+function RestaurantEditor({ form, editing, onChange, onSave, onCancel }: RestaurantEditorProps) {
+  const field = <K extends keyof RestaurantFields>(key: K, value: RestaurantFields[K]) => onChange({ ...form, [key]: value });
+  return <form className="admin-editor" onSubmit={onSave}>
+    <div className="admin-editor-heading"><div><span>{editing ? 'تحديث البيانات' : 'مطعم جديد'}</span><strong>{editing ? 'تعديل المطعم' : 'إضافة مطعم'}</strong></div><button type="button" className="admin-close" onClick={onCancel} aria-label="إغلاق"><X size={18} /></button></div>
+    <div className="admin-form-grid">
+      <label><span>اسم المطعم *</span><input required maxLength={100} value={form.name} onChange={(event) => field('name', event.target.value)} placeholder="مثال: مذاق الدار" /></label>
+      <label><span>التصنيف *</span><select value={form.cuisine} onChange={(event) => field('cuisine', event.target.value as RestaurantCategory)}>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
+      <label><span>المنطقة</span><input maxLength={100} value={form.location} onChange={(event) => field('location', event.target.value)} /></label>
+      <label><span>مدة التوصيل</span><input maxLength={40} value={form.deliveryMinutes} onChange={(event) => field('deliveryMinutes', event.target.value)} placeholder="30–45 دقيقة" /></label>
+      <label className="wide"><span>وصف المطعم</span><input maxLength={240} value={form.description} onChange={(event) => field('description', event.target.value)} /></label>
+      <label><span>رقم WhatsApp الدولي</span><div className="admin-input-with-icon"><MessageCircle size={16} /><input dir="ltr" inputMode="tel" maxLength={24} value={form.whatsappNumber} onChange={(event) => field('whatsappNumber', event.target.value)} placeholder="213555123456" /></div><small>رقم فقط مع رمز البلد. لن ترسل اللوحة رسائل.</small></label>
+      <label><span>رابط صورة المطعم</span><input value={form.image} onChange={(event) => field('image', event.target.value)} placeholder="/images/restaurant.jpg أو رابط صورة" /></label>
+    </div>
+    <div className="admin-editor-actions"><button type="button" className="admin-secondary-button" onClick={onCancel}>إلغاء</button><button className="admin-primary-button" type="submit"><Save size={16} /> حفظ المطعم</button></div>
+  </form>;
+}
+
+interface DishEditorProps {
+  form: DishFields;
+  editing: boolean;
+  onChange: (form: DishFields) => void;
+  onSave: (event: FormEvent<HTMLFormElement>) => void;
+  onCancel: () => void;
+}
+
+function DishEditor({ form, editing, onChange, onSave, onCancel }: DishEditorProps) {
+  const field = <K extends keyof DishFields>(key: K, value: DishFields[K]) => onChange({ ...form, [key]: value });
+  return <form className="admin-editor" onSubmit={onSave}>
+    <div className="admin-editor-heading"><div><span>{editing ? 'تحديث البيانات' : 'وجبة جديدة'}</span><strong>{editing ? 'تعديل الوجبة' : 'إضافة وجبة'}</strong></div><button type="button" className="admin-close" onClick={onCancel} aria-label="إغلاق"><X size={18} /></button></div>
+    <div className="admin-form-grid">
+      <label><span>اسم الوجبة *</span><input required maxLength={100} value={form.name} onChange={(event) => field('name', event.target.value)} placeholder="مثال: كسكس بالخضار" /></label>
+      <label><span>السعر بالدينار *</span><input required type="number" min="1" step="1" value={form.price} onChange={(event) => field('price', event.target.value)} placeholder="950" /></label>
+      <label className="wide"><span>وصف الوجبة</span><input maxLength={240} value={form.description} onChange={(event) => field('description', event.target.value)} /></label>
+      <label><span>رابط الصورة</span><input value={form.image} onChange={(event) => field('image', event.target.value)} placeholder="/images/dish.jpg أو رابط صورة" /></label>
+      <label><span>شارة (اختياري)</span><input maxLength={40} value={form.badge} onChange={(event) => field('badge', event.target.value)} placeholder="الأكثر طلبًا" /></label>
+    </div>
+    <div className="admin-editor-actions"><button type="button" className="admin-secondary-button" onClick={onCancel}>إلغاء</button><button className="admin-primary-button" type="submit"><Save size={16} /> حفظ الوجبة</button></div>
+  </form>;
+}

@@ -3,13 +3,15 @@ import {
   ArrowLeft, ArrowRight, Check, ChevronDown, Clock3, MapPin, Minus, Plus,
   Search, ShoppingBag, ShieldCheck, Soup, UtensilsCrossed, X
 } from 'lucide-react';
-import { restaurants } from './data/restaurants';
+import AdminDashboard from './components/AdminDashboard';
+import { loadRestaurantCatalog, subscribeToRestaurantCatalog } from './utils/restaurant-catalog';
 import type { CartLine, CustomerDetails, Dish, Restaurant } from './types';
 
 const categories = ['الكل', 'تقليدي', 'مشاوي', 'وجبات سريعة', 'حلويات'] as const;
 const emptyCustomer: CustomerDetails = { name: '', phone: '', address: '', note: '', consent: false };
 const formatDzd = (amount: number) => `${new Intl.NumberFormat('fr-DZ', { maximumFractionDigits: 0 }).format(amount)} دج`;
 const restaurantIdFromPath = () => window.location.pathname.match(/^\/restaurant\/([^/]+)\/?$/)?.[1] ?? null;
+const isAdminPath = () => window.location.pathname.replace(/\/+$/, '') === '/admin';
 const normalizeWhatsAppNumber = (raw: string) => {
   let digits = raw.replace(/\D/g, '');
   if (digits.startsWith('00')) digits = digits.slice(2);
@@ -20,6 +22,8 @@ const normalizeWhatsAppNumber = (raw: string) => {
 export default function App() {
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState<(typeof categories)[number]>('الكل');
+  const [catalog, setCatalog] = useState<Restaurant[]>(loadRestaurantCatalog);
+  const [isAdminRoute, setIsAdminRoute] = useState(() => isAdminPath());
   const [selectedRestaurantId, setSelectedRestaurantId] = useState<string | null>(() => restaurantIdFromPath());
   const [cart, setCart] = useState<CartLine[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
@@ -28,14 +32,14 @@ export default function App() {
   const [customer, setCustomer] = useState<CustomerDetails>(emptyCustomer);
   const [error, setError] = useState('');
 
-  const selectedRestaurant = restaurants.find((item) => item.id === selectedRestaurantId) ?? null;
-  const cartRestaurant = restaurants.find((item) => item.id === cart[0]?.restaurantId) ?? null;
-  const filteredRestaurants = useMemo(() => restaurants.filter((restaurant) => {
+  const selectedRestaurant = catalog.find((item) => item.id === selectedRestaurantId) ?? null;
+  const cartRestaurant = catalog.find((item) => item.id === cart[0]?.restaurantId) ?? null;
+  const filteredRestaurants = useMemo(() => catalog.filter((restaurant) => {
     const matchesCategory = activeCategory === 'الكل' || restaurant.cuisine === activeCategory;
     const query = search.trim().toLocaleLowerCase('ar');
     const matchesSearch = !query || `${restaurant.name} ${restaurant.cuisine} ${restaurant.location} ${restaurant.dishes.map((dish) => dish.name).join(' ')}`.toLocaleLowerCase('ar').includes(query);
     return matchesCategory && matchesSearch;
-  }), [activeCategory, search]);
+  }), [activeCategory, catalog, search]);
 
   const cartItems = useMemo(() => cart.flatMap((line) => {
     const dish = cartRestaurant?.dishes.find((item) => item.id === line.dishId);
@@ -45,8 +49,13 @@ export default function App() {
   const subtotal = cartItems.reduce((sum, line) => sum + line.dish.price * line.quantity, 0);
 
   useEffect(() => {
+    return subscribeToRestaurantCatalog(setCatalog);
+  }, []);
+
+  useEffect(() => {
     const syncRoute = () => {
-      setSelectedRestaurantId(restaurantIdFromPath());
+      setIsAdminRoute(isAdminPath());
+      setSelectedRestaurantId(isAdminPath() ? null : restaurantIdFromPath());
       window.scrollTo({ top: 0 });
     };
     window.addEventListener('popstate', syncRoute);
@@ -54,13 +63,14 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.title = selectedRestaurant ? `${selectedRestaurant.name} | فريحة` : 'فريحة | مطاعم وطلبات';
-  }, [selectedRestaurant]);
+    document.title = isAdminRoute ? 'لوحة الإدارة | فريحة' : selectedRestaurant ? `${selectedRestaurant.name} | فريحة` : 'فريحة | مطاعم وطلبات';
+  }, [isAdminRoute, selectedRestaurant]);
 
   function goHome(anchorId?: string, replaceCurrent = false) {
     const destination = anchorId ? `/#${anchorId}` : '/';
     if (replaceCurrent) window.history.replaceState({}, '', destination);
     else window.history.pushState({}, '', destination);
+    setIsAdminRoute(false);
     setSelectedRestaurantId(null);
     window.setTimeout(() => {
       if (anchorId) document.getElementById(anchorId)?.scrollIntoView({ behavior: 'smooth' });
@@ -75,6 +85,7 @@ export default function App() {
       setCart([]);
     }
     window.history.pushState({ restaurantId: restaurant.id }, '', `/restaurant/${restaurant.id}`);
+    setIsAdminRoute(false);
     setSelectedRestaurantId(restaurant.id);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -131,6 +142,8 @@ export default function App() {
     setCustomer(emptyCustomer);
     setSuccess({ reference, restaurantName: cartRestaurant.name, waUrl });
   }
+
+  if (isAdminRoute) return <AdminDashboard onExit={() => goHome()} />;
 
   return (
     <div className="site-shell">
