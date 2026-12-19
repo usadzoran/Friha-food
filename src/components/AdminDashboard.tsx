@@ -97,9 +97,9 @@ export default function AdminDashboard({ onExit }: AdminDashboardProps) {
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(''); setNotice('');
-    const { error: loginError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    const { error: loginError } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
     setBusy(false);
-    if (loginError) setError('تعذر تسجيل الدخول. تحقق من البريد وكلمة المرور، وتأكد أن حساب المدير أُنشئ في Supabase.');
+    if (loginError) setError('تعذر تسجيل الدخول. تأكد من صحة كلمة المرور؛ إذا لم تعمل، أعد تعيينها من لوحة Supabase Auth.');
   }
 
   async function logout() {
